@@ -106,9 +106,22 @@ function music(){
     nextNote+=step;mStep++;
   }
 }
+/* ---- El Presidente's voice (browser text-to-speech) ---- */
+const HAS_TTS='speechSynthesis' in window;let VOICE=null;
+function pickVoice(){try{const vs=speechSynthesis.getVoices(),en=vs.filter(v=>/^en/i.test(v.lang));
+  VOICE=en.find(v=>/ralph|fred/i.test(v.name))||en.find(v=>/\bmale\b|daniel|alex|david|guy|mark|george|aaron|tom|james|rishi|eddy|reed|rocko/i.test(v.name)&&!/female/i.test(v.name))||en[0]||null;}catch(e){}}
+if(HAS_TTS){pickVoice();try{speechSynthesis.onvoiceschanged=pickVoice;}catch(e){}}
+function say(t,interrupt){
+  if(muted||!HAS_TTS)return;
+  try{if(interrupt)speechSynthesis.cancel();else if(speechSynthesis.speaking||speechSynthesis.pending)return;
+    let line=t.toLowerCase().replace(/\.\.\./g,', ').replace(/12-b/,'twelve B');if(Math.random()<.35)line='uhhh, '+line;
+    const u=new SpeechSynthesisUtterance(line);
+    if(VOICE)u.voice=VOICE;u.pitch=0.15;u.rate=0.78;u.volume=1;speechSynthesis.speak(u);}catch(e){}
+}
+function hush(){if(HAS_TTS)try{speechSynthesis.cancel();}catch(e){}}
 const muteIcon=document.getElementById('muteIcon');
 function drawMute(){muteIcon.innerHTML='<path d="M3 9h4l5-4v14l-5-4H3z" fill="#fff"/>'+(muted?'<path d="M16 9l5 6M21 9l-5 6" stroke="#ff7f11" stroke-width="2"/>':'<path d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" stroke="#fff" stroke-width="2" fill="none"/>');}
-function toggleMute(){muted=!muted;drawMute();}
+function toggleMute(){muted=!muted;if(muted)hush();drawMute();}
 drawMute();
 document.getElementById('mute').addEventListener('click',e=>{initAudio();toggleMute();e.currentTarget.blur();});
 
@@ -570,7 +583,7 @@ function burst(x,y,n,cols,sp=40,g=60){for(let i=0;i<n;i++)S.parts.push({x,y,vx:r
 
 /* ================= flow ================= */
 let cut=null;
-function startCut(key,after){cut={lines:CUTS[key],i:0,ch:0,t:0,after};S.mode='cut';}
+function startCut(key,after){cut={lines:CUTS[key],i:0,ch:0,t:0,spoke:-1,after:()=>{hush();after();}};S.mode='cut';}
 function newGame(L){G.score=0;G.lives=3;G.totalPlanted=0;beginLevel(L,true);}
 function beginLevel(L,withCut){
   G.levelStartScore=G.score;newWorld(L,'play');mStep=0;
@@ -771,7 +784,7 @@ function updChief(dt,dy){
   if(w&&dist<3)c.plantT=.45;
   c.x=Math.max(70,Math.min(232,c.x));c.y=Math.max(-10,Math.min(236,c.y));
 }
-function quip(t){const b=S.boss;b.quip=t;b.quipT=1.6;}
+function quip(t,loud){const b=S.boss;b.quip=t;b.quipT=1.6;say(t,!!loud);}
 function plant(w){
   w.planted=true;w.g=.2;S.carry--;S.combo++;S.planted++;
   S.bestCombo=Math.max(S.bestCombo,S.combo);S.mult=Math.min(5,1+Math.floor(S.combo/4));
@@ -781,8 +794,8 @@ function plant(w){
   if(S.chief)S.chief.queue.push(w);
   const b=S.boss;
   if(b&&!b.done){b.hp--;b.hurt=.5;quip(pick(['STOP THAT!','THIS IS IRREGULAR!','WHO APPROVED THIS?!','MY BEAUTIFUL ASPHALT!']));tone(300,.2,'sawtooth',.15,0,-120);
-    if(b.phase===1&&b.hp<=b.max/2){b.phase=2;S.flash={t:'EL PRESIDENTE IS ANNOYED!',life:2,c:'#ff5a5a'};quip('NOW I AM ANNOYED!');}
-    if(b.hp<=0){b.done=1;quip('...APPROVED.');S.ents.forEach(e=>{if(e.type==='memo'||e.type==='stampP')e.dead=true;if(e.type==='well')e.taped=0;});}}
+    if(b.phase===1&&b.hp<=b.max/2){b.phase=2;S.flash={t:'EL PRESIDENTE IS ANNOYED!',life:2,c:'#ff5a5a'};quip('NOW I AM ANNOYED!',1);}
+    if(b.hp<=0){b.done=1;quip('...APPROVED.',1);S.ents.forEach(e=>{if(e.type==='memo'||e.type==='stampP')e.dead=true;if(e.type==='well')e.taped=0;});}}
   if(S.planted>=S.cfg.quota&&!S.done){S.done=true;S.doneT=0;S.flash={t:S.cfg.boss?'REQUEST APPROVED!':'QUOTA MET!',life:3,c:'#7cff7c'};}
 }
 function missWell(){if(S.combo>0){S.flash={t:'MISSED A WELL',life:1.2,c:'#ff5a5a'};SFX.miss();}S.combo=0;S.mult=1;}
@@ -1137,7 +1150,7 @@ function frame(now){
   const dt=Math.min(.05,(now-last)/1000);last=now;
   if(S.mode==='arcade'){arcUpdate(dt);arcDraw();cv.classList.remove('aim');requestAnimationFrame(frame);return;}
   if(S.mode==='play'||S.mode==='title')update(dt);
-  else if(S.mode==='cut'){cutT+=dt;const ln=cut.lines[cut.i];if(ln&&cut.ch<ln.t.length){const before=Math.floor(cut.ch);cut.ch+=dt*38;if(Math.floor(cut.ch)>before&&Math.floor(cut.ch)%2===0)SFX.type();}}
+  else if(S.mode==='cut'){cutT+=dt;const ln=cut.lines[cut.i];if(ln&&cut.spoke!==cut.i){cut.spoke=cut.i;if(ln.who==='EL PRESIDENTE')say(ln.t,true);else hush();}if(ln&&cut.ch<ln.t.length){const before=Math.floor(cut.ch);cut.ch+=dt*38;if(Math.floor(cut.ch)>before&&Math.floor(cut.ch)%2===0)SFX.type();}}
   else if(S.mode==='over'||S.mode==='win'){S.overT+=dt;for(const q of S.pops){q.y-=22*dt;q.life-=dt;}}
   else if(S.mode==='clear')S.clearT+=dt;
   cv.classList.toggle('aim',S.mode==='play');
